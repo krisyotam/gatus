@@ -302,6 +302,7 @@ func validateIAPToken(ctx context.Context, c IAPConfig) bool {
 	if !ok {
 		httpClient = transportsecurity.HTTPClient()
 	}
+	ctx = context.WithValue(ctx, oauth2.HTTPClient, httpClient)
 	ts, err := idtoken.NewTokenSource(ctx, c.Audience, idtoken.WithHTTPClient(httpClient))
 	if err != nil {
 		logr.Errorf("[client.ValidateIAPToken] Claiming Identity token failed: %s", err.Error())
