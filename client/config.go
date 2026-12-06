@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/TwiN/gatus/v5/config/tunneling/sshtunnel"
+	"github.com/TwiN/gatus/v5/internal/transportsecurity"
 	"github.com/TwiN/logr"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
@@ -217,9 +218,7 @@ func (t *TLSConfig) isValid() error {
 
 // getHTTPClient return an HTTP client matching the Config's parameters.
 func (c *Config) getHTTPClient() *http.Client {
-	tlsConfig := &tls.Config{
-		InsecureSkipVerify: c.Insecure,
-	}
+	tlsConfig := transportsecurity.TLSConfig(c.Insecure)
 	if c.HasTLSConfig() && c.TLS.isValid() == nil {
 		tlsConfig = configureTLS(tlsConfig, *c.TLS)
 	}
@@ -299,7 +298,11 @@ func (c *Config) getHTTPClient() *http.Client {
 // validateIAPToken returns a boolean that will define if the Google identity-aware-proxy token can be fetched
 // and if is it valid.
 func validateIAPToken(ctx context.Context, c IAPConfig) bool {
-	ts, err := idtoken.NewTokenSource(ctx, c.Audience)
+	httpClient, ok := ctx.Value(oauth2.HTTPClient).(*http.Client)
+	if !ok {
+		httpClient = transportsecurity.HTTPClient()
+	}
+	ts, err := idtoken.NewTokenSource(ctx, c.Audience, idtoken.WithHTTPClient(httpClient))
 	if err != nil {
 		logr.Errorf("[client.ValidateIAPToken] Claiming Identity token failed: %s", err.Error())
 		return false
@@ -309,7 +312,11 @@ func validateIAPToken(ctx context.Context, c IAPConfig) bool {
 		logr.Errorf("[client.ValidateIAPToken] Get Identity-Aware-Proxy token failed: %s", err.Error())
 		return false
 	}
-	_, err = idtoken.Validate(ctx, tok.AccessToken, c.Audience)
+	validator, err := idtoken.NewValidator(ctx, idtoken.WithHTTPClient(httpClient))
+	if err != nil {
+		return false
+	}
+	_, err = validator.Validate(ctx, tok.AccessToken, c.Audience)
 	if err != nil {
 		logr.Errorf("[client.ValidateIAPToken] Token Validation failed: %s", err.Error())
 		return false
@@ -322,7 +329,7 @@ func validateIAPToken(ctx context.Context, c IAPConfig) bool {
 func configureIAP(httpClient *http.Client, c IAPConfig) *http.Client {
 	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, httpClient)
 	if validateIAPToken(ctx, c) {
-		ts, err := idtoken.NewTokenSource(ctx, c.Audience)
+		ts, err := idtoken.NewTokenSource(ctx, c.Audience, idtoken.WithHTTPClient(httpClient))
 		if err != nil {
 			logr.Errorf("[client.configureIAP] Claiming Token Source failed: %s", err.Error())
 			return httpClient
@@ -354,7 +361,8 @@ func configureTLS(tlsConfig *tls.Config, c TLSConfig) *tls.Config {
 	clientTLSCert, err := tls.LoadX509KeyPair(c.CertificateFile, c.PrivateKeyFile)
 	if err != nil {
 		logr.Errorf("[client.configureTLS] Failed to load certificate: %s", err.Error())
-		return nil
+		tlsConfig.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return nil, err }
+		return tlsConfig
 	}
 	tlsConfig.Certificates = []tls.Certificate{clientTLSCert}
 	tlsConfig.Renegotiation = tls.RenegotiateNever

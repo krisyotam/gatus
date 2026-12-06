@@ -12,11 +12,12 @@ import (
 	"github.com/TwiN/gatus/v5/config/endpoint"
 	"github.com/TwiN/gatus/v5/config/key"
 	"github.com/TwiN/gatus/v5/config/suite"
+	"github.com/TwiN/gatus/v5/internal/transportsecurity"
 	"github.com/TwiN/gatus/v5/storage/store/common"
 	"github.com/TwiN/gatus/v5/storage/store/common/paging"
 	"github.com/TwiN/gocache/v2"
 	"github.com/TwiN/logr"
-	_ "github.com/lib/pq"
+	"github.com/lib/pq"
 	_ "modernc.org/sqlite"
 )
 
@@ -80,7 +81,13 @@ func NewStore(driver, path string, caching bool, maximumNumberOfResults, maximum
 		maximumNumberOfEvents:  maximumNumberOfEvents,
 	}
 	var err error
-	if store.db, err = sql.Open(driver, path); err != nil {
+	if driver == "postgres" {
+		connector, connectorErr := newPostgresConnector(path)
+		if connectorErr != nil {
+			return nil, connectorErr
+		}
+		store.db = sql.OpenDB(connector)
+	} else if store.db, err = sql.Open(driver, path); err != nil {
 		return nil, err
 	}
 	if err := store.db.Ping(); err != nil {
@@ -1631,4 +1638,21 @@ func (s *Store) deleteOldSuiteResults(tx *sql.Tx, suiteID int64) error {
 		s.maximumNumberOfResults,
 	)
 	return err
+}
+
+// newPostgresConnector preserves lib/pq credential and trust-root handling while
+// requiring verified TLS 1.3 and hybrid ML-KEM on TCP connections. Unix sockets
+// remain local IPC, without a TLS handshake.
+func newPostgresConnector(dsn string) (*pq.Connector, error) {
+	cfg, err := pq.NewConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	if err := pq.RegisterTLSConfig("gatus-pq", transportsecurity.TLSConfig(false)); err != nil {
+		return nil, err
+	}
+	cfg.SSLMode = "pqgo-gatus-pq"
+	cfg.SSLMinProtocolVersion = pq.SSLProtocolVersionTLS13
+	cfg.SSLSNI = true
+	return pq.NewConnectorConfig(cfg)
 }

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/TwiN/gatus/v5/internal/transportsecurity"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -83,6 +84,7 @@ func (t *SSHTunnel) connectUnsafe() error {
 		return fmt.Errorf("no authentication method available")
 	}
 	config := &ssh.ClientConfig{
+		Config:          transportsecurity.SSHConfig(),
 		User:            t.config.Username,
 		Timeout:         30 * time.Second,
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(), // Skip host key verification

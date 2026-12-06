@@ -10,6 +10,7 @@ import (
 
 	"github.com/TwiN/gatus/v5/alerting/alert"
 	"github.com/TwiN/gatus/v5/config/endpoint"
+	"github.com/TwiN/gatus/v5/internal/transportsecurity"
 	"github.com/google/go-github/v48/github"
 	"golang.org/x/oauth2"
 	"gopkg.in/yaml.v3"
@@ -55,7 +56,7 @@ func (cfg *Config) Validate() error {
 	cfg.repositoryOwner = pathParts[1]
 	cfg.repositoryName = pathParts[2]
 	// Create oauth2 HTTP client with GitHub token
-	httpClientWithStaticTokenSource := oauth2.NewClient(context.Background(), oauth2.StaticTokenSource(&oauth2.Token{
+	httpClientWithStaticTokenSource := oauth2.NewClient(context.WithValue(context.Background(), oauth2.HTTPClient, transportsecurity.HTTPClient()), oauth2.StaticTokenSource(&oauth2.Token{
 		AccessToken: cfg.Token,
 	}))
 	// Create GitHub client

@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TwiN/gatus/v5/internal/transportsecurity"
 	"github.com/TwiN/gocache/v2"
 	"github.com/TwiN/logr"
 	"github.com/TwiN/whois"
@@ -40,7 +41,7 @@ var (
 
 	whoisClient              = whois.NewClient().WithReferralCache(true)
 	whoisExpirationDateCache = gocache.NewCache().WithMaxSize(10000).WithDefaultTTL(24 * time.Hour)
-	rdapClient               = rdap.NewClient(nil)
+	rdapClient               = &rdap.Client{Transport: rdap.NewBootstrapFetcher(transportsecurity.HTTPClient(), rdap.IANABootstrap, nil)}
 )
 
 // GetHTTPClient returns the shared HTTP client, or the client from the configuration passed
@@ -190,10 +191,9 @@ func CanPerformStartTLS(address string, config *Config) (connected bool, certifi
 	if err != nil {
 		return
 	}
-	err = smtpClient.StartTLS(&tls.Config{
-		InsecureSkipVerify: config.Insecure,
-		ServerName:         hostAndPort[0],
-	})
+	tlsConfig := transportsecurity.TLSConfig(config.Insecure)
+	tlsConfig.ServerName = hostAndPort[0]
+	err = smtpClient.StartTLS(tlsConfig)
 	if err != nil {
 		return
 	}
@@ -210,9 +210,7 @@ func CanPerformTLS(address string, body string, config *Config) (connected bool,
 	const (
 		MaximumMessageSize = 1024 // in bytes
 	)
-	connection, err := tls.DialWithDialer(&net.Dialer{Timeout: config.Timeout}, "tcp", address, &tls.Config{
-		InsecureSkipVerify: config.Insecure,
-	})
+	connection, err := tls.DialWithDialer(&net.Dialer{Timeout: config.Timeout}, "tcp", address, transportsecurity.TLSConfig(config.Insecure))
 	if err != nil {
 		return
 	}
@@ -275,6 +273,7 @@ func CanCreateSSHConnection(address, username, password, privateKey string, conf
 	}
 
 	cli, err := ssh.Dial("tcp", net.JoinHostPort(address, port), &ssh.ClientConfig{
+		Config:          transportsecurity.SSHConfig(),
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
 		User:            username,
 		Auth:            authMethods,
@@ -399,6 +398,7 @@ func QueryWebSocket(address, body string, headers map[string]string, config *Con
 	var (
 		dialer = websocket.Dialer{
 			EnableCompression: true,
+			TLSClientConfig:   transportsecurity.TLSConfig(false),
 		}
 		wsHeaders = make(http.Header)
 	)
@@ -415,9 +415,7 @@ func QueryWebSocket(address, body string, headers map[string]string, config *Con
 			ctx, cancel = context.WithTimeout(ctx, config.Timeout)
 			defer cancel()
 		}
-		dialer.TLSClientConfig = &tls.Config{
-			InsecureSkipVerify: config.Insecure,
-		}
+		dialer.TLSClientConfig = transportsecurity.TLSConfig(config.Insecure)
 		if config.HasTLSConfig() && config.TLS.isValid() == nil {
 			dialer.TLSClientConfig = configureTLS(dialer.TLSClientConfig, *config.TLS)
 		}

@@ -2,10 +2,11 @@ package client
 
 import (
 	"context"
-	"crypto/tls"
+
 	"net"
 	"time"
 
+	"github.com/TwiN/gatus/v5/internal/transportsecurity"
 	"github.com/TwiN/logr"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -25,7 +26,7 @@ func PerformGRPCHealthCheck(address string, useTLS bool, cfg *Config) (bool, str
 	var opts []grpc.DialOption
 	// Transport credentials
 	if useTLS {
-		tlsCfg := &tls.Config{InsecureSkipVerify: cfg.Insecure}
+		tlsCfg := transportsecurity.TLSConfig(cfg.Insecure)
 		if cfg.HasTLSConfig() && cfg.TLS.isValid() == nil {
 			tlsCfg = configureTLS(tlsCfg, *cfg.TLS)
 		}

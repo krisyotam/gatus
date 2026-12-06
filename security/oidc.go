@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TwiN/gatus/v5/internal/transportsecurity"
 	"github.com/TwiN/logr"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/gofiber/fiber/v2"
@@ -40,7 +41,7 @@ func (c *OIDCConfig) ValidateAndSetDefaults() bool {
 }
 
 func (c *OIDCConfig) initialize() error {
-	provider, err := oidc.NewProvider(context.Background(), c.IssuerURL)
+	provider, err := oidc.NewProvider(oidc.ClientContext(context.Background(), transportsecurity.HTTPClient()), c.IssuerURL)
 	if err != nil {
 		return err
 	}
@@ -94,7 +95,7 @@ func (c *OIDCConfig) callbackHandler(w http.ResponseWriter, r *http.Request) { /
 		return
 	}
 	// Validate token
-	oauth2Token, err := c.oauth2Config.Exchange(r.Context(), r.URL.Query().Get("code"))
+	oauth2Token, err := c.oauth2Config.Exchange(oidc.ClientContext(r.Context(), transportsecurity.HTTPClient()), r.URL.Query().Get("code"))
 	if err != nil {
 		http.Error(w, "Error exchanging token: "+err.Error(), http.StatusInternalServerError)
 		return

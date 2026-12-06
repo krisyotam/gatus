@@ -1,11 +1,13 @@
 package controller
 
 import (
+	"crypto/tls"
 	"os"
 	"time"
 
 	"github.com/TwiN/gatus/v5/api"
 	"github.com/TwiN/gatus/v5/config"
+	"github.com/TwiN/gatus/v5/internal/transportsecurity"
 	"github.com/TwiN/logr"
 	"github.com/gofiber/fiber/v2"
 )
@@ -27,7 +29,19 @@ func Handle(cfg *config.Config) {
 	}
 	logr.Info("[controller.Handle] Listening on " + cfg.Web.SocketAddress())
 	if cfg.Web.HasTLS() {
-		err := app.ListenTLS(cfg.Web.SocketAddress(), cfg.Web.TLS.CertificateFile, cfg.Web.TLS.PrivateKeyFile)
+		certificate, err := tls.LoadX509KeyPair(cfg.Web.TLS.CertificateFile, cfg.Web.TLS.PrivateKeyFile)
+		if err != nil {
+			logr.Fatalf("[controller.Handle] %s", err.Error())
+			return
+		}
+		tlsConfig := transportsecurity.TLSConfig(false)
+		tlsConfig.Certificates = []tls.Certificate{certificate}
+		listener, err := tls.Listen("tcp", cfg.Web.SocketAddress(), tlsConfig)
+		if err != nil {
+			logr.Fatalf("[controller.Handle] %s", err.Error())
+			return
+		}
+		err = app.Listener(listener)
 		if err != nil {
 			logr.Fatalf("[controller.Handle] %s", err.Error())
 		}

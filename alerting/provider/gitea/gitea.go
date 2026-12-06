@@ -1,7 +1,6 @@
 package gitea
 
 import (
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,6 +11,7 @@ import (
 	"github.com/TwiN/gatus/v5/alerting/alert"
 	"github.com/TwiN/gatus/v5/client"
 	"github.com/TwiN/gatus/v5/config/endpoint"
+	"github.com/TwiN/gatus/v5/internal/transportsecurity"
 	"gopkg.in/yaml.v3"
 )
 
@@ -61,15 +61,9 @@ func (cfg *Config) Validate() error {
 	opts := []gitea.ClientOption{
 		gitea.SetToken(cfg.Token),
 	}
-	if cfg.ClientConfig != nil && cfg.ClientConfig.Insecure {
-		// add new http client for skip verify
-		httpClient := &http.Client{
-			Transport: &http.Transport{
-				TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-			},
-		}
-		opts = append(opts, gitea.SetHTTPClient(httpClient))
-	}
+	httpClient := transportsecurity.HTTPClient()
+	httpClient.Transport.(*http.Transport).TLSClientConfig.InsecureSkipVerify = cfg.ClientConfig != nil && cfg.ClientConfig.Insecure
+	opts = append(opts, gitea.SetHTTPClient(httpClient))
 	cfg.giteaClient, err = gitea.NewClient(baseURL, opts...)
 	if err != nil {
 		return err

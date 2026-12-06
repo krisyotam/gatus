@@ -1,15 +1,16 @@
 package email
 
 import (
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"math"
+	"net/smtp"
 	"strings"
 
 	"github.com/TwiN/gatus/v5/alerting/alert"
 	"github.com/TwiN/gatus/v5/client"
 	"github.com/TwiN/gatus/v5/config/endpoint"
+	"github.com/TwiN/gatus/v5/internal/transportsecurity"
 	gomail "gopkg.in/mail.v2"
 	"gopkg.in/yaml.v3"
 )
@@ -133,9 +134,13 @@ func (provider *AlertProvider) Send(ep *endpoint.Endpoint, alert *alert.Alert, r
 		// Create an authenticated dialer
 		d = gomail.NewDialer(cfg.Host, cfg.Port, username, cfg.Password)
 	}
-	if cfg.ClientConfig != nil && cfg.ClientConfig.Insecure {
-		d.TLSConfig = &tls.Config{InsecureSkipVerify: true}
+	d.SSL = cfg.Port == 465
+	if len(cfg.Password) > 0 {
+		d.Auth = smtp.PlainAuth("", username, cfg.Password, cfg.Host)
 	}
+	d.StartTLSPolicy = gomail.MandatoryStartTLS
+	d.TLSConfig = transportsecurity.TLSConfig(cfg.ClientConfig != nil && cfg.ClientConfig.Insecure)
+	d.TLSConfig.ServerName = cfg.Host
 	return d.DialAndSend(m)
 }
 
